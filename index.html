@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>タワー積み上げゲーム 完全版（バグ修正済）</title>
+  <style>
+    body {
+      margin: 0;
+      background-color: #1a1a2e; /* より色が映える深みのある紺色 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      touch-action: none; /* スワイプによる画面スクロールを防止 */
+    }
+    canvas {
+      background-color: #16213e; 
+      box-shadow: 0 0 20px rgba(0,0,0,0.8);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas" width="300" height="500"></canvas>
+  
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- ゲームの基本設定 ---
+    const PERFECT_THRESHOLD = 5;   // パーフェクトとみなす誤差（px）
+    const WIDTH_BONUS = 10;        // パーフェクト時に増える幅（px）
+    const MAX_WIDTH = 200;         // ブロックの最大幅
+    const EFFECT_DURATION = 30;    // エフェクト表示期間（フレーム数）
+
+    let blocks, currentBlock, isGameOver, cameraY, targetCameraY, perfectEffectTimer;
+
+    // --- ゲームの初期化 ---
+    function initGame() {
+      blocks = [];
+      blocks.push({ x: 50, y: 400, width: MAX_WIDTH, height: 30 }); // 土台
+
+      currentBlock = { x: 0, y: 370, width: MAX_WIDTH, height: 30, speed: 4, direction: 1 };
+      
+      isGameOver = false;
+      cameraY = 0;
+      targetCameraY = 0;
+      perfectEffectTimer = 0;
+    }
+
+    initGame();
+
+    // --- 計算・更新処理 ---
+    function update() {
+      cameraY += (targetCameraY - cameraY) * 0.1;
+
+      if (perfectEffectTimer > 0) {
+        perfectEffectTimer--;
+      }
+
+      if (isGameOver) return;
+
+      currentBlock.x += currentBlock.speed * currentBlock.direction;
+
+      // ★修正箇所：壁へのめり込み・スタックを完全に防止する強固な反射ロジック
+      if (currentBlock.x + currentBlock.width >= canvas.width) {
+        currentBlock.x = canvas.width - currentBlock.width; // 右端に強制補正
+        currentBlock.direction = -1; // 左へ
+      } else if (currentBlock.x <= 0) {
+        currentBlock.x = 0; // 左端に強制補正
+        currentBlock.direction = 1; // 右へ
+      }
+    }
+
+    // --- 描画処理 ---
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(0, cameraY); 
+
+      // 積まれたブロックを描画
+      for (let i = 0; i < blocks.length; i++) {
+        let b = blocks[i];
+        let blockHue = (i * 15) % 360; // 段数に応じて色を変化
+        
+        // パーフェクト時のエフェクト描画
+        if (i === blocks.length - 1 && perfectEffectTimer > 0) {
+          let alpha = perfectEffectTimer / EFFECT_DURATION;
+          
+          ctx.save();
+          ctx.shadowBlur = 20;
+          ctx.shadowColor = `hsl(${blockHue}, 100%, 70%)`;
+          ctx.fillStyle = `hsla(${blockHue}, 100%, 80%, ${alpha})`;
+          
+          let pulse = (EFFECT_DURATION - perfectEffectTimer) * 0.5;
+          ctx.fillRect(b.x - pulse, b.y - pulse, b.width + pulse*2, b.height + pulse*2);
+          ctx.restore();
+        }
+
+        // ブロック本体の描画
+        ctx.fillStyle = `hsl(${blockHue}, 80%, 60%)`; 
+        ctx.fillRect(b.x, b.y, b.width, b.height);
+      }
+
+      // 動いているブロックを描画
+      if (!isGameOver) {
+        let currentHue = (blocks.length * 15) % 360;
+        ctx.fillStyle = `hsl(${currentHue}, 80%, 60%)`;
+        ctx.fillRect(currentBlock.x, currentBlock.y, currentBlock.width, currentBlock.height);
+      }
+      
+      ctx.restore(); 
+
+      // UIの描画（スコア）
+      ctx.fillStyle = 'white';
+      ctx.font = '24px Arial';
+      let score = blocks.length - 1;
+      ctx.fillText('SCORE: ' + score, 15, 35);
+
+      // ゲームオーバー画面
+      if (isGameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.fillStyle = 'white';
+        ctx.textAlign = 'center';
+        
+        ctx.font = '36px Arial';
+        ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2);
+        
+        ctx.font = '16px Arial';
+        ctx.fillText('Tap to Restart', canvas.width / 2, canvas.height / 2 + 40);
+        
+        ctx.textAlign = 'left';
+      }
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // --- タップ時の処理 ---
+    function handleInput() {
+      if (isGameOver) {
+        initGame();
+        return; 
+      }
+
+      let topBlock = blocks[blocks.length - 1];
+      let difference = currentBlock.x - topBlock.x;
+      let overhang = Math.abs(difference);
+      let newWidth = currentBlock.width - overhang;
+
+      if (newWidth <= 0) {
+        isGameOver = true;
+      } else {
+        let newX = Math.max(currentBlock.x, topBlock.x);
+
+        if (overhang <= PERFECT_THRESHOLD) {
+          newWidth = Math.min(newWidth + WIDTH_BONUS, MAX_WIDTH);
+          perfectEffectTimer = EFFECT_DURATION; 
+        }
+
+        blocks.push({ x: newX, y: currentBlock.y, width: newWidth, height: 30 });
+
+        // 新しいブロックのセットアップ
+        currentBlock.y -= 30; 
+        currentBlock.width = newWidth; 
+        currentBlock.x = 0; 
+        currentBlock.direction = 1; // ★修正箇所：必ず右向きでスタートさせる
+        
+        if (currentBlock.speed < 8) {
+           currentBlock.speed += 0.2;
+        }
+
+        if (currentBlock.y < 250) {
+          targetCameraY += 30; 
+        }
+      }
+    }
+
+    canvas.addEventListener('mousedown', handleInput);
+    canvas.addEventListener('touchstart', handleInput);
+
+    gameLoop();
+  </script>
+</body>
+</html>
